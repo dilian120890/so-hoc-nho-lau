@@ -68,6 +68,14 @@ button.shell.up,button.shell.got{font-size:.95rem}button.shell.up{border-color:v
 .fog{font-size:2.6rem;text-align:center;opacity:.7}
 .result{text-align:center}.stars{font-size:2rem;margin:.2em 0}
 .reading{margin-bottom:8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.tiles button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:16px 8px;font-weight:700;border-radius:16px}
+.tiles button span{font-size:2rem}
+.start{max-width:460px;margin:24px auto}.big{font-size:1.15rem;padding:12px 22px}.start .big{width:100%}
+#mcanvas{width:100%;height:auto;background:#fff;border:2px solid var(--line);border-radius:12px;touch-action:none;cursor:crosshair}
+.mindimg{max-width:100%;border:1px solid var(--line);border-radius:10px}
+button.dot{width:34px;height:34px;padding:0;border-radius:50%;border:3px solid var(--card)}button.dot.on{box-shadow:0 0 0 3px var(--pri)}
+@media print{.tiles{display:none}}
 </style>
 </head>
 <body>
@@ -125,7 +133,7 @@ try{const raw=localStorage.getItem(KEY);if(raw)S=Object.assign(S,JSON.parse(raw)
 for(const l of PACK)if(!S.removed.includes(l.id)&&!S.lessons.some(x=>x.id===l.id))S.lessons.push(JSON.parse(JSON.stringify(l)));
 const mine=()=>S.lessons.filter(l=>!S.khoi||l.grade===S.khoi);
 const grades=()=>[...new Set(S.lessons.map(l=>l.grade).filter(Boolean))].sort();
-const khoiSel=()=>`<label>Lớp đang học</label><select data-khoi style="max-width:220px"><option value="">Tất cả các lớp</option>${grades().map(g=>`<option ${S.khoi===g?'selected':''}>${esc(g)}</option>`).join('')}</select>`;
+const khoiSel=()=>`<label>Khối đang học</label><select data-khoi style="max-width:220px">${S.khoi?'':'<option value="">— Chọn khối —</option>'}${grades().map(g=>`<option ${S.khoi===g?'selected':''}>${esc(g)}</option>`).join('')}</select>`;
 function save(){queueSync();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){mem=false;toast('Trình duyệt không lưu được (bộ nhớ đầy hoặc bị chặn). Hãy sao chép bài nộp trước khi đóng.')}}
 function P(id){return S.progress[id]||(S.progress[id]={guess:[],ans:[],source:'',kw:[],sel:[],notes:[{cue:'',note:''}],sum:'',recall:'',post:'',explain:'',connect:'',ownQ:'',ownA:'',unclear:'',conf:0})}
 const lesson=id=>S.lessons.find(l=>l.id===id);
@@ -157,12 +165,14 @@ function streak(){let n=0,i=S.log[today()]?0:-1;while(S.log[addDays(i)]){n++;i--
 
 /* ===== Điều hướng ===== */
 let V={page:'home'};
-const NAV=[['home','Hôm nay'],['lessons','Bài học'],['review','Ôn tập'],['print','In tài liệu'],['brain','🏝️ Đảo trí nhớ'],['teacher','Nộp bài · GV']];
-function go(page,extra){V={page,...extra};render();window.scrollTo(0,0)}
+const NAV=[['home','Hôm nay'],['lessons','Bài học'],['review','Ôn tập'],['print','Tài liệu'],['brain','🏝️ Đảo trí nhớ'],['mind','Mindmap'],['send','Nộp cho cô']];
+function go(page,extra){V={page,...extra};OUT=null;if(page==='teacher')teacherMode=true;else if(page==='home')teacherMode=false;render();window.scrollTo(0,0)}
 function render(){
-  const cur=V.page==='lesson'?'lessons':V.page==='edit'?'teacher':V.page;
-  $('#nav').innerHTML=NAV.map(([k,t])=>`<button class="small ${cur===k?'on':''}" data-go="${k}">${t}</button>`).join('');
-  $('#app').innerHTML=(mem?'':'<p class="tip">⚠️ Trình duyệt này không lưu được dữ liệu. Nhớ sao chép bài nộp trước khi đóng.</p>')+PAGES[V.page]();
+  const cur=V.page==='lesson'?'lessons':V.page;
+  const gate=!started()&&!teacherMode;
+  $('#nav').innerHTML=gate?'':NAV.map(([k,t])=>`<button class="small ${cur===k?'on':''}" data-go="${k}">${t}</button>`).join('');
+  $('#app').innerHTML=(mem?'':'<p class="tip">⚠️ Trình duyệt này không lưu được dữ liệu. Nhớ sao chép bài nộp trước khi đóng.</p>')+(gate?startView():PAGES[V.page]());
+  if(!gate&&V.page==='mind')setupMind();
   const st=$('.steps .on');if(st)st.parentNode.scrollLeft=st.offsetLeft-st.parentNode.offsetLeft-20;
 }
 const PAGES={};
@@ -174,28 +184,152 @@ document.addEventListener('click',e=>{
 /* nút bấm hai lần để xác nhận */
 function confirmTwice(el){if(el.dataset.sure)return true;el.dataset.sure=1;el.textContent='Bấm lần nữa để xác nhận';return false}
 
-/* ===== Hôm nay ===== */
+/* ===== Bắt đầu và Hôm nay ===== */
+const started=()=>!!(S.name&&S.cls&&S.khoi);
+let teacherMode=false;
+const startView=()=>`<div class="card start"><div class="pic">🧠</div><h1>Chào em! Mình cùng bắt đầu nhé</h1>
+  <label for="st-khoi">1. Em học khối nào?</label><select id="st-khoi"><option value="">— Chọn khối —</option>${grades().map(g=>`<option ${S.khoi===g?'selected':''}>${esc(g)}</option>`).join('')}</select>
+  <label for="st-name">2. Họ và tên của em</label><input id="st-name" value="${esc(S.name)}" placeholder="Ví dụ: Nguyễn Văn An" autocomplete="name">
+  <label for="st-cls">3. Lớp của em</label><input id="st-cls" value="${esc(S.cls)}" placeholder="Ví dụ: 1A">
+  <p><button class="pri big" data-act="begin">Bắt đầu học 🚀</button></p></div>
+  <p class="mut" style="text-align:center"><button class="small" data-go="teacher">Dành cho giáo viên</button></p>`;
+ACT.begin=()=>{const k=$('#st-khoi').value,n=$('#st-name').value.trim(),c=$('#st-cls').value.trim();
+  if(!k)return toast('Em chọn khối nhé.');if(!n)return toast('Em điền họ và tên nhé.');if(!c)return toast('Em điền lớp nhé.');
+  S.khoi=k;S.name=n;S.cls=c;PR.khoi=k;PR.week=null;ISCOPE='';G=null;R=null;save();go('home')};
+ACT.reName=()=>{teacherMode=false;const n=S.name;S.name='';save();go('home');const i=$('#st-name');if(i)i.value=n};
+const TILES=[['lessons','📚','Bài học'],['review','🔁','Ôn tập'],['print','🖨️','Tài liệu'],['brain','🏝️','Đảo trí nhớ'],['mind','🕸️','Vẽ mindmap'],['send','📤','Nộp cho cô']];
 PAGES.home=()=>{
   const due=allCards(true).filter(isDue).length,t=today();
   const todo=[];
   for(const l of mine()){const p=S.progress[l.id]||{};
     if(!p.preDone&&(!l.date||(l.date>=t&&l.date<=addDays(10))))todo.push([l,'pre','Trước buổi học']);
-    if(!p.postDone&&l.date&&l.date<=t&&l.date>=addDays(-14))todo.push([l,'post','Sau buổi học']);
+    if(l.date&&l.date<=t&&l.date>=addDays(-14)){
+      if(!p.postDone)todo.push([l,'post','Sau buổi học']);
+      if(!mindDone(l.id))todo.push([l,'mind','Vẽ mindmap']);
+    }
   }
-  return `<h1>Chào ${esc(S.name||'em')}! Hôm nay mình nhớ gì?</h1>
-  ${S.name?'':`<div class="card"><h2>Em tên là gì?</h2><div class="row"><input id="nm" placeholder="Họ và tên" style="flex:2;min-width:180px"><input id="cl" placeholder="Lớp" style="flex:1;min-width:90px"><button class="pri" data-act="setName">Lưu</button></div></div>`}
-  <div class="card">${khoiSel()}</div>
+  return `<h1>Chào ${esc(S.name)}! Hôm nay mình làm gì?</h1>
+  <p class="mut">${esc(S.khoi)} · lớp ${esc(S.cls)} · chuỗi ngày ôn ${streak()} 🔥 <button class="small" data-act="reName">Đổi tên / lớp</button></p>
+  <div class="tiles">${TILES.map(([k,i,n])=>`<button data-go="${k}"><span>${i}</span>${n}${k==='review'&&due?` <b class="tag warn">${due}</b>`:''}</button>`).join('')}</div>
   <div class="card"><h2>📌 Việc cần làm</h2>
-  ${todo.length?todo.map(([l,part,label])=>`<div class="row" style="margin:8px 0"><span class="tag">${label}</span><span style="flex:1;min-width:160px">${esc(l.subject)} ${esc(l.grade)} · ${esc(l.title)} <span class="mut">${l.date?'· học ngày '+vn(l.date):''}</span></span><button class="pri small" data-act="open" data-arg="${esc(l.id)}|${part}">Làm bài</button></div>`).join(''):'<p class="mut">Không còn bài nào chờ. Giỏi lắm!</p>'}
+  ${todo.length?todo.map(([l,part,label])=>`<div class="row" style="margin:8px 0"><span class="tag">${label}</span><span style="flex:1;min-width:160px">${esc(l.subject)} · ${esc(l.title)} <span class="mut">${l.date?'· học ngày '+vn(l.date):''}</span></span><button class="pri small" data-act="${part==='mind'?'mindOpen':'open'}" data-arg="${esc(l.id)}${part==='mind'?'':'|'+part}">Làm bài</button></div>`).join(''):'<p class="mut">Chưa có việc nào đến hạn. Em có thể xem trước ở mục Bài học.</p>'}
   </div>
-  <div class="card"><h2>🔁 Câu cần ôn hôm nay: ${due}</h2><p class="mut">Ôn đúng lúc sắp quên thì nhớ lâu hơn. Chuỗi ngày ôn: <b>${streak()}</b> 🔥</p>
-  <button class="pri" data-go="review">Vào ôn tập</button></div>
   ${sheetOn()?`<p class="mut">Kết quả học của em được gửi về sổ của cô. ${syncLine()}</p>`:''}
   <p class="tip">😴 Ôn nhẹ 5–10 phút buổi tối rồi ngủ đủ giấc: não sắp xếp và củng cố trí nhớ trong khi ngủ.</p>
-  ${S.name?'<button class="small" data-act="reName">Đổi tên / lớp</button>':''}`;
+  <p class="mut" style="text-align:center"><button class="small" data-go="teacher">Dành cho giáo viên</button></p>`;
 };
-ACT.setName=()=>{const n=$('#nm').value.trim();if(!n)return toast('Em nhập tên nhé.');S.name=n;S.cls=$('#cl').value.trim();save();render()};
-ACT.reName=()=>{S.name='';save();render()};
+
+/* ===== Mindmap: vẽ trên máy hoặc chụp bài vẽ giấy rồi nộp ===== */
+const MW=1000,MH=750,COLORS=['#1c2333','#d6362f','#1668d6','#14804a','#c46a00','#7b3fc4'];
+let MID='',PEN={color:COLORS[0],size:5,erase:false};
+const mind=id=>{S.mind=S.mind||{};return S.mind[id]||(S.mind[id]={strokes:[],photo:'',at:'',sent:false})};
+const mindDone=id=>!!(S.mind&&S.mind[id]&&S.mind[id].at);
+const mindList=()=>mine().slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+function mindId(){
+  const ls=mindList();if(ls.some(l=>l.id===MID))return MID;
+  const near=ls.filter(l=>l.date&&l.date>=addDays(-6))[0]||ls[0];return near?near.id:'';
+}
+const mindState=m=>!m||!m.at?'':m.sent?'✅ Đã gửi cô lúc '+esc(m.at):sheetOn()?'⏳ Đã nộp, đang chờ gửi'+(m.err?' ('+esc(m.err)+')':''):'💾 Đã lưu trên máy';
+PAGES.mind=()=>{
+  const id=mindId(),l=lesson(id);
+  if(!l)return '<h1>🕸️ Vẽ mindmap</h1><p class="tip">Chưa có bài học cho khối của em.</p>';
+  const m=mind(id);
+  return `<h1>🕸️ Vẽ mindmap</h1>
+  <div class="card"><label>Bài em muốn vẽ</label><select data-mind>${mindList().map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc((x.date?vn(x.date)+' · ':'')+x.subject+' · '+x.title)}${mindDone(x.id)?' ✅':''}</option>`).join('')}</select>
+  <p class="tip">Gấp vở lại và nhớ: ở giữa là tên bài, mỗi nhánh một ý chính, mỗi nhánh một màu, thêm hình nhỏ. Vẽ xong mới xem gợi ý.</p>
+  <details><summary>Xem gợi ý từ khóa</summary><p>${l.keywords.map(esc).join(' · ')}</p></details>
+  ${m.at?`<p><b>${mindState(m)}</b></p>`:''}</div>
+  <div class="card">${m.photo?`<p><b>Ảnh bài vẽ của em</b></p><img class="mindimg" src="${esc(m.photo)}" alt="Ảnh mindmap đã chọn"><p><button class="small" data-act="mphotoDel">Bỏ ảnh, vẽ trên máy</button></p>`
+  :`<div class="row">${COLORS.map((c,i)=>`<button class="dot ${!PEN.erase&&PEN.color===c?'on':''}" style="background:${c}" data-act="mcolor" data-arg="${i}" aria-label="Bút màu ${i+1}"></button>`).join('')}
+    <button class="small ${PEN.erase?'on':''}" data-act="merase">🧽 Tẩy</button><button class="small" data-act="mundo">↩️ Lùi lại</button><button class="small" data-act="mclear">Xóa hết</button></div>
+   <div class="row" style="margin:8px 0"><input id="mword" placeholder="Muốn viết chữ: gõ ở đây rồi chạm vào hình" style="flex:1;min-width:180px"></div>
+   <canvas id="mcanvas" width="${MW}" height="${MH}" aria-label="Bảng vẽ mindmap"></canvas>`}
+   <label>Hoặc vẽ ra giấy rồi chụp ảnh gửi cô</label><input type="file" accept="image/*" data-mphoto></div>
+  <p class="row"><button class="pri big" data-act="msubmit">📤 Nộp cho cô</button>${!embedded&&!sheetOn()?'<button data-act="msave">Tải ảnh về để gửi cô</button>':''}</p>`;
+};
+ACT.mindOpen=id=>{MID=id;go('mind')};
+function wrap(x,text,max){const out=[];let line='';for(const w of text.split(' ')){const t=line?line+' '+w:w;if(line&&x.measureText(t).width>max){out.push(line);line=w}else line=t}out.push(line);return out}
+function paint(cv,id){
+  const x=cv.getContext('2d'),m=mind(id),l=lesson(id);
+  x.fillStyle='#fff';x.fillRect(0,0,MW,MH);
+  x.font='bold 28px system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';
+  const rows=wrap(x,l.title,260);
+  x.beginPath();x.ellipse(MW/2,MH/2,165,45+rows.length*18,0,0,7);x.fillStyle='#fdf1d6';x.fill();x.strokeStyle='#c46a00';x.lineWidth=4;x.stroke();
+  x.fillStyle='#1c2333';rows.forEach((t,i)=>x.fillText(t,MW/2,MH/2+(i-(rows.length-1)/2)*34));
+  for(const s of m.strokes){
+    if(s.text){x.font='bold 30px system-ui,sans-serif';x.fillStyle=s.color;x.fillText(s.text,s.at[0],s.at[1]);continue}
+    x.strokeStyle=s.color;x.lineWidth=s.size;x.lineCap=x.lineJoin='round';x.beginPath();x.moveTo(...s.pts[0]);
+    for(const p of s.pts.slice(1))x.lineTo(...p);if(s.pts.length===1)x.lineTo(s.pts[0][0]+.1,s.pts[0][1]);x.stroke();
+  }
+}
+function setupMind(){
+  const cv=$('#mcanvas');if(!cv)return;const id=mindId();paint(cv,id);
+  let cur=null;
+  const pos=e=>{const r=cv.getBoundingClientRect();return[Math.round((e.clientX-r.left)*MW/r.width),Math.round((e.clientY-r.top)*MH/r.height)]};
+  cv.onpointerdown=e=>{e.preventDefault();const m=mind(id),word=$('#mword').value.trim();
+    if(word){m.strokes.push({text:word,color:PEN.color,at:pos(e)});$('#mword').value='';m.at='';m.sent=false;paint(cv,id);save();return}
+    cv.setPointerCapture(e.pointerId);cur={color:PEN.erase?'#fff':PEN.color,size:PEN.erase?36:PEN.size,pts:[pos(e)]};m.strokes.push(cur);m.at='';m.sent=false;paint(cv,id)};
+  cv.onpointermove=e=>{if(!cur)return;const p=pos(e),a=cur.pts[cur.pts.length-1];if(Math.hypot(p[0]-a[0],p[1]-a[1])<3)return;cur.pts.push(p);
+    const x=cv.getContext('2d');x.strokeStyle=cur.color;x.lineWidth=cur.size;x.lineCap='round';x.beginPath();x.moveTo(...a);x.lineTo(...p);x.stroke()};
+  cv.onpointerup=cv.onpointercancel=()=>{if(cur){cur=null;save()}};
+}
+const redraw=()=>{const c=$('#mcanvas');if(c)paint(c,mindId())};
+const keepY=()=>{const y=scrollY;render();scrollTo(0,y)};
+ACT.mcolor=i=>{PEN.color=COLORS[+i];PEN.erase=false;const w=$('#mword').value;keepY();$('#mword').value=w};
+ACT.merase=()=>{PEN.erase=!PEN.erase;keepY()};
+ACT.mundo=()=>{const m=mind(mindId());m.strokes.pop();m.at='';m.sent=false;save();redraw()};
+ACT.mclear=(_,el)=>{if(!confirmTwice(el))return;const m=mind(mindId());m.strokes=[];m.at='';m.sent=false;save();keepY()};
+ACT.mphotoDel=()=>{const m=mind(mindId());Object.assign(m,{photo:'',at:'',sent:false});save();keepY()};
+/* thu ảnh còn tối đa khoảng 1 triệu điểm ảnh và 200 nghìn ký tự để gửi được lên Sheet */
+function packImage(src,cb){
+  const im=new Image();
+  im.onload=()=>{let side=1000,q=.8,out='';
+    for(let n=0;n<10;n++){const k=Math.min(1,side/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);out=c.toDataURL('image/jpeg',q);
+      if(out.length<=200000)break;if(q>.5)q-=.15;else side=Math.round(side*.8)}
+    cb(out)};
+  im.onerror=()=>toast('Không đọc được ảnh này. Em chụp lại nhé.');im.src=src;
+}
+document.addEventListener('change',e=>{
+  if(e.target.dataset.mind!==undefined){MID=e.target.value;render()}
+  else if(e.target.dataset.mphoto!==undefined){const f=e.target.files[0];if(!f)return;const id=mindId(),r=new FileReader();
+    r.onload=()=>packImage(r.result,img=>{Object.assign(mind(id),{photo:img,at:'',sent:false});save();render()});r.readAsDataURL(f)}
+});
+function mindImage(id,cb){const m=mind(id);if(m.photo)return cb(m.photo);const c=document.createElement('canvas');c.width=MW;c.height=MH;paint(c,id);packImage(c.toDataURL('image/png'),cb)}
+ACT.msave=()=>mindImage(mindId(),img=>{const a=document.createElement('a');a.href=img;a.download='mindmap-'+slug(S.name)+'-'+slug(lesson(mindId()).title)+'.jpg';a.click()});
+ACT.msubmit=()=>{const id=mindId(),m=mind(id);
+  if(!m.photo&&!m.strokes.length)return toast('Em vẽ hoặc chọn ảnh bài vẽ trước nhé.');
+  Object.assign(m,{at:new Date().toLocaleString('vi-VN'),sent:false,err:''});S.log[today()]=(S.log[today()]||0)+1;save();keepY();
+  if(sheetOn()){toast('Đang gửi cô…');sendMinds()}else toast(embedded?'Đã lưu. Bản xem trên claude.ai không gửi được.':'Đã lưu. Máy chưa nối với cô: em tải ảnh về để gửi.');
+};
+let mindSending=false;
+async function sendMinds(){
+  if(mindSending||!sheetOn()||!S.name)return;mindSending=true;
+  const cfg=sheetCfg();let ok=0;
+  for(const[id,m] of Object.entries(S.mind||{})){
+    const l=lesson(id);if(!l||!m.at||m.sent)continue;
+    const img=await new Promise(res=>mindImage(id,res)),stamp=m.at;
+    try{const r=await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({type:'mindmap',code:cfg.code,name:S.name,cls:S.cls,lessonId:id,title:l.title,image:img})});
+      const j=await r.json();if(!j.ok)throw new Error(j.error||'Sheet từ chối');
+      if(m.at===stamp){m.sent=true;m.err='';ok++}
+    }catch(e){m.err=e.name==='TypeError'||e.name==='SyntaxError'?'chưa có mạng':e.message}
+  }
+  mindSending=false;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+  if(ok)toast('Đã gửi mindmap cho cô.');
+  if(V.page==='mind'||V.page==='send')keepY();
+}
+addEventListener('online',()=>{sendMinds();queueSync()});
+
+/* ===== Nộp cho cô ===== */
+PAGES.send=()=>{
+  const ms=Object.entries(S.mind||{}).filter(([id,m])=>m.at&&lesson(id));
+  return `<h1>📤 Nộp cho cô</h1>
+  <div class="card"><h2>Bài làm, ôn tập và đảo đã chiếm</h2>${sheetOn()?`<p>App tự gửi sau khi em làm bài. ${syncLine()}</p><button class="pri" data-act="sheetSend">Gửi ngay</button>`
+    :`<p class="mut">Máy chưa nối với sổ của cô. Em bấm nút dưới đây để tạo bài nộp rồi gửi cho cô qua Zalo hoặc email.</p><button class="pri" data-act="submit">Tạo bài nộp</button>`}</div>
+  ${outBox()}
+  <div class="card"><h2>🕸️ Mindmap</h2>${ms.length?ms.map(([id,m])=>`<p>${esc(lesson(id).title)}: ${mindState(m)}</p>`).join(''):'<p class="mut">Em chưa nộp mindmap nào.</p>'}<button data-go="mind">Vẽ mindmap</button></div>`;
+};
+
 ACT.open=arg=>{const[id,part]=arg.split('|');go('lesson',{id,part,step:0})};
 
 /* ===== Danh sách bài ===== */
@@ -372,13 +506,14 @@ const answerSheet=l=>`<div class="sheet"><h3>Đáp án: ${esc(l.subject)} ${esc(
 const printList=()=>S.lessons.filter(l=>l.grade===PR.khoi&&(!PR.week||String(l.week)===PR.week));
 const printHtml=()=>printList().map(PR.key?answerSheet:sheet).join('');
 PAGES.print=()=>{
+  if(!teacherMode){PR.key=false;PR.khoi=S.khoi||PR.khoi}
   if(!grades().includes(PR.khoi))PR.khoi=S.khoi||grades()[0]||'';
   const weeks=[...new Set(S.lessons.filter(l=>l.grade===PR.khoi&&l.week).map(l=>l.week))].sort((a,b)=>a-b);
   if(PR.week===null||(PR.week&&!weeks.map(String).includes(PR.week)))PR.week=String(weeks[0]||'');
   return `<div class="noprint"><h1>In tài liệu làm trên giấy</h1><div class="card"><div class="row">
   <select data-pr="khoi" style="width:auto">${grades().map(g=>`<option ${PR.khoi===g?'selected':''}>${esc(g)}</option>`).join('')}</select>
   <select data-pr="week" style="width:auto"><option value="">Tất cả tuần</option>${weeks.map(w=>`<option value="${w}" ${PR.week===String(w)?'selected':''}>Tuần ${w}</option>`).join('')}</select>
-  <select data-pr="key" style="width:auto"><option value="">Phiếu học sinh</option><option value="1" ${PR.key?'selected':''}>Đáp án cho giáo viên</option></select></div>
+  ${teacherMode?`<select data-pr="key" style="width:auto"><option value="">Phiếu học sinh</option><option value="1" ${PR.key?'selected':''}>Đáp án cho giáo viên</option></select>`:''}</div>
   <p>${embedded?'<span class="mut">Đang xem trên mạng nên không in hoặc tải được. Hãy mở tệp index.html của app trên máy tính, hoặc dùng các tệp Word đã xuất sẵn.</span>':'<button class="pri" data-act="print">🖨️ In hoặc lưu PDF</button> <button data-act="word-file">Tải tệp Word</button>'}</p></div></div>`+printHtml();
 };
 ACT.print=()=>window.print();
@@ -710,8 +845,7 @@ function joinFromLink(){
 }
 addEventListener('hashchange',joinFromLink);
 /* ===== Giáo viên ===== */
-PAGES.teacher=()=>`<h1>Nộp bài · Giáo viên</h1>
- <div class="card"><h2>📤 Học sinh: nộp bài</h2><button class="pri" data-act="submit">Tạo bài nộp</button></div>
+PAGES.teacher=()=>`<h1>👩‍🏫 Dành cho giáo viên</h1><p><button class="small" data-go="home">← Về trang học sinh</button></p>
  ${outBox()}
  ${sheetCard()}
  <div class="card"><h2>👩‍🏫 Giáo viên: bài học</h2>
@@ -764,6 +898,7 @@ ACT.saveLesson=()=>{
 render();
 joinFromLink();
 queueSync();
+sendMinds();
 </script>
 </body>
 </html>
